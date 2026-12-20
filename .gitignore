@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Runtime run artifacts (ledger, state, served copy)
+artifacts/
+runs.jsonl
+state.json
+
+# OpenClaw / editor
+.openclaw/
+.idea/
+.vscode/
+*.swp
+.DS_Store
