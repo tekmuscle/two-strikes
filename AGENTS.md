@@ -41,7 +41,7 @@ python3 -m unittest discover -s tests -v
 python3 -m compileall -q src
 ./scripts/demo.sh
 ./scripts/check-public.sh
-node scripts/make-demo-video.mjs   # optional: local WebM from a real demo run
+node scripts/make-demo-video.mjs   # optional: local MP4+WebM from a real demo run
 ```
 
 ## Disclosed prior art

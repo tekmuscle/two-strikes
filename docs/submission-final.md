@@ -35,7 +35,9 @@ This is a governance primitive, not a product demo: small enough to install in a
 
 ## Demo
 
-A 28-second silent video (`docs/demo-video.webm`) records a real local run of `./scripts/demo.sh`, using mock data in a sandbox. It shows:
+A 28-second silent video (`docs/demo-video.webm`, with an MP4 companion at
+`docs/demo-video.mp4`) shows a real local run of `./scripts/demo.sh`, using mock
+data in a sandbox. It shows:
 
 1. worker prints `STATUS: done` while serving the wrong page;
 2. verifier returns `FAIL` with `expected 2026` / `observed 1999` and the served-body hash;
@@ -78,7 +80,7 @@ A real OpenClaw agent invoked the skill with tool calls: it read `SKILL.md`, ran
 ## Disclosure
 
 - **AI / models:** OpenClaw was used to build and to run this workflow, as the challenge permits. The repository was built with assistance from an OpenRouter DeepSeek V4.1 Flash session and orchestrated/verified on DeepInfra Hy4. The demo Agent Session ran on a local Ollama `qwen-worker:7b`. No hosted model is required to reproduce any part of the demo; the deterministic core is stdlib Python.
-- **Third-party code:** none bundled. Python standard library only. Playwright and an installed Chrome were used on the build machine to record the local demo video; they are not part of the project runtime.
+- **Third-party code:** none bundled. Python standard library only. Playwright and an installed Chrome were used on the build machine to render the demo slides as static screenshots, and ffmpeg (libx264/libvpx) inside a local Docker image encoded the MP4/WebM; none of these are part of the project runtime.
 - **Pre-existing work:** the operating pattern (spec → independent verifier, acceptance = the app's own output, two-strikes tripwire, cost ledger) comes from the operator's own previously documented agent-ops practice. Adjacent ClawHub skills that verify artifacts or receipts — `@projectsnowwork/verifier`, `@zambodotdev/aer1-verifier`, and `@arc-open-governance/*` — are credited as prior art in `NOTICE.md`. No code was copied, vendored, or bundled from them or from any private project. All code here was newly written for this challenge.
 - **Paid services:** none required. Ledger cost figures are illustrative and explicitly labeled as such.
 - **Private data:** none. `scripts/check-public.sh` scans every tracked file for private patterns and passes with zero hits. No credentials, keys, tokens, or personal data are in the repo.

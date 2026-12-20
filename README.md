@@ -30,8 +30,9 @@ SKILL.md                   OpenClaw skill (frontmatter + instructions)
 docs/agent-session-prompt.md  copy-pasteable agent prompt + curation cues
 docs/post-draft.md         DEV submission skeleton (DRAFT / DO NOT PUBLISH)
 docs/submission-final.md   Final DEV copy (DRAFT / DO NOT PUBLISH)
-docs/demo-video.webm       28s silent video recorded from a real demo.sh run
-scripts/make-demo-video.mjs  local Playwright/Chrome video generator (build-machine helper)
+docs/demo-video.webm       28s silent demo video (VP8) built from a real demo.sh run
+docs/demo-video.mp4        MP4 companion (H.264) of the same video
+scripts/make-demo-video.mjs  local static-screenshot + ffmpeg video generator (build-machine helper)
 NOTICE.md                  prior-work disclosure
 AGENTS.md                  canonical facts + do-not-touch rules
 ```
@@ -48,9 +49,12 @@ python3 -m compileall -q src               # byte-compile check
 `demo.sh` is deterministic: it pins `DEMO_NOW` so two runs print byte-identical
 output, suitable for a screen recording.
 
-`node scripts/make-demo-video.mjs` records the 28-second WebM locally from a
-real `demo.sh` run. It needs Playwright + an installed Chrome; it makes no model
-or network calls and is not required to reproduce the demo.
+`node scripts/make-demo-video.mjs` builds the 28-second video locally from a real
+`demo.sh` run: it renders each of the 7 slides as a static 1280x720 Chrome
+screenshot, then uses ffmpeg inside the local `stream-relay:latest` Docker image
+to encode `docs/demo-video.mp4` (H.264) and `docs/demo-video.webm` (VP8). It needs
+Playwright + an installed Chrome and Docker with ffmpeg; it makes no model or
+network calls and is not required to reproduce the demo.
 
 ## Exit codes
 

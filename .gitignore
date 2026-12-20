@@ -10,6 +10,9 @@ artifacts/
 runs.jsonl
 state.json
 
+# Preserved (non-submission) backup of the original blank capture
+docs/demo-video-blank.webm.bak
+
 # OpenClaw / editor
 .openclaw/
 .idea/

@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // Generate a short, silent demo video from a REAL ./scripts/demo.sh run.
-// Local only: Playwright + installed Google Chrome. No model calls, no network.
+//
+// Encoder path: static per-slide Chrome screenshots -> local ffmpeg inside the
+// existing `stream-relay:latest` Docker image (libx264 + libvpx). This avoids
+// Playwright `recordVideo` (which produced a blank WebM) and `data:`-URI video
+// seeking (which hung). Local only: no model calls, no network, no installs.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -63,21 +67,13 @@ const slides = [
 ];
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const slideHtml = slides.map((s, i) => `
-<section class="slide" data-i="${i}" style="--accent:${s.accent}">
-  <div class="kicker">${esc(s.kicker)}</div>
-  <h1>${esc(s.title).replace(/\n/g, '<br>')}</h1>
-  <pre>${esc(s.body)}</pre>
-  <div class="dots">${slides.map((_, j) => `<span class="dot ${i === j ? 'on' : ''}"></span>`).join('')}</div>
-  <div class="bar"><i></i></div>
-</section>`).join('');
 
-const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+// One static page per slide: only that slide is visible. No animation, no rAF.
+const slidePage = (s, i) => `<!doctype html><html><head><meta charset="utf-8"><style>
   *{box-sizing:border-box} html,body{margin:0;height:100%;background:#0d1117;color:#e6edf3;
     font-family:'DejaVu Sans',Lato,sans-serif;overflow:hidden}
-  .slide{position:absolute;inset:0;padding:54px 72px;display:none;flex-direction:column;
+  .slide{position:absolute;inset:0;padding:54px 72px;display:flex;flex-direction:column;
     border-left:6px solid var(--accent)}
-  .slide.active{display:flex}
   .kicker{font-size:15px;letter-spacing:.18em;color:var(--accent);font-weight:700;margin-bottom:34px}
   h1{font-size:48px;line-height:1.15;margin:0 0 40px;max-width:1050px}
   pre{font-family:'DejaVu Sans Mono',monospace;font-size:19px;line-height:1.65;color:#c9d1d9;
@@ -87,32 +83,72 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
   .dot{width:9px;height:9px;border-radius:50%;background:#30363d}
   .dot.on{background:var(--accent)}
   .bar{height:3px;background:#21262d;margin-top:16px;border-radius:2px;overflow:hidden}
-  .bar i{display:block;height:100%;width:0;background:var(--accent)}
-</style></head><body>${slideHtml}<script>
-  const slides=[...document.querySelectorAll('.slide')]; const SECONDS=${slides.length * 4};
-  let i=0, start=performance.now();
-  function frame(t){
-    const elapsed=(t-start)/1000;
-    const idx=Math.min(slides.length-1,Math.floor(elapsed/4));
-    if(idx!==i){slides[i].classList.remove('active'); i=idx; slides[i].classList.add('active');}
-    slides[i].querySelector('.bar i').style.width=(((elapsed%4)/4)*100)+'%';
-    if(elapsed<SECONDS) requestAnimationFrame(frame);
-  }
-  slides[0].classList.add('active'); requestAnimationFrame(frame);
-</script></body></html>`;
+  .bar i{display:block;height:100%;width:100%;background:var(--accent)}
+</style></head><body>
+<section class="slide" data-i="${i}" style="--accent:${s.accent}">
+  <div class="kicker">${esc(s.kicker)}</div>
+  <h1>${esc(s.title).replace(/\n/g, '<br>')}</h1>
+  <pre>${esc(s.body)}</pre>
+  <div class="dots">${slides.map((_, j) => `<span class="dot ${i === j ? 'on' : ''}"></span>`).join('')}</div>
+  <div class="bar"><i></i></div>
+</section></body></html>`;
 
-const videoDir = path.join(root, 'docs');
-fs.mkdirSync(videoDir, { recursive: true });
-const browser = await chromium.launch({ headless: true, executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: videoDir, size: { width: 1280, height: 720 } } });
-const page = await ctx.newPage();
-await page.setContent(html, { waitUntil: 'load' });
-await page.waitForTimeout(slides.length * 4_000 + 500);
-const video = page.video();
-await ctx.close();
-await browser.close();
-const dest = path.join(videoDir, 'demo-video.webm');
-if (fs.existsSync(dest)) fs.rmSync(dest);
-fs.renameSync(await video.path(), dest);
-console.log('wrote', dest, fs.statSync(dest).size, 'bytes');
-console.log('slides:', slides.length, '· duration:', slides.length * 4, 's · source: real ./scripts/demo.sh run');
+const SECONDS_PER_SLIDE = 4;
+const framesDir = '/tmp/two-strikes-frames';
+const docsDir = path.join(root, 'docs');
+fs.mkdirSync(framesDir, { recursive: true });
+fs.mkdirSync(docsDir, { recursive: true });
+
+// 1. Render each slide as its own static screenshot (1280x720).
+// The runtime exports a long TMPDIR under the repo; Chrome's process-singleton
+// unix socket path then exceeds the ~104-char limit. Point Chrome at /tmp.
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: '/usr/bin/google-chrome',
+  args: ['--no-sandbox'],
+  env: { ...process.env, TMPDIR: '/tmp', TMP: '/tmp', TEMP: '/tmp' },
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  for (let i = 0; i < slides.length; i++) {
+    await page.setContent(slidePage(slides[i], i), { waitUntil: 'load' });
+    await page.screenshot({ path: path.join(framesDir, `slide-${i + 1}.png`) });
+    console.log(`captured slide-${i + 1}.png`);
+  }
+} finally {
+  await browser.close();
+}
+
+// 2. Preserve the blank WebM before overwriting (no rm).
+const blankDest = path.join(docsDir, 'demo-video-blank.webm.bak');
+const webmDest = path.join(docsDir, 'demo-video.webm');
+if (fs.existsSync(webmDest) && !fs.existsSync(blankDest)) {
+  fs.copyFileSync(webmDest, blankDest);
+  console.log('preserved blank capture ->', blankDest);
+}
+
+// 3. Build the video with ffmpeg inside the existing Docker image.
+const script = [
+  'set -e',
+  'rm -f /work/part-*.mp4 /work/parts.txt',
+  'for n in 1 2 3 4 5 6 7; do',
+  `  ffmpeg -y -loop 1 -framerate 30 -t ${SECONDS_PER_SLIDE} -i /work/slide-$n.png \\`,
+  '    -c:v libx264 -pix_fmt yuv420p -r 30 /work/part-$n.mp4',
+  '  echo "file \'/work/part-$n.mp4\'" >> /work/parts.txt',
+  'done',
+  'ffmpeg -y -f concat -safe 0 -i /work/parts.txt -c copy -movflags +faststart /out/demo-video.mp4',
+  'ffmpeg -y -i /out/demo-video.mp4 -c:v libvpx -b:v 900k -an /out/demo-video.webm',
+].join('\n');
+
+execFileSync('docker', [
+  'run', '--rm', '--user', `${process.getuid()}:${process.getgid()}`,
+  '--entrypoint', '/bin/sh',
+  '-v', `${framesDir}:/work`,
+  '-v', `${docsDir}:/out`,
+  'stream-relay:latest', '-c', script,
+], { stdio: 'inherit' });
+
+const mp4 = path.join(docsDir, 'demo-video.mp4');
+console.log('wrote', mp4, fs.statSync(mp4).size, 'bytes');
+console.log('wrote', webmDest, fs.statSync(webmDest).size, 'bytes');
+console.log('slides:', slides.length, '· duration:', slides.length * SECONDS_PER_SLIDE, 's · source: real ./scripts/demo.sh run');
